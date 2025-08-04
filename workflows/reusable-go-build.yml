@@ -1,0 +1,80 @@
+name: Reusable Go Build Workflow
+
+on:
+  workflow_call:
+    inputs:
+      service_name:
+        description: 'Service name'
+        required: true
+        type: string
+      go_version:
+        description: 'Go version to use'
+        required: false
+        type: string
+        default: '1.21'
+      working_directory:
+        description: 'Working directory for the service'
+        required: false
+        type: string
+        default: '.'
+    outputs:
+      build_success:
+        description: 'Whether build was successful'
+        value: ${{ jobs.build-go.outputs.build_success }}
+
+jobs:
+  build-go:
+    name: Build Go Service
+    runs-on: ubuntu-latest
+    
+    defaults:
+      run:
+        working-directory: ${{ inputs.working_directory }}
+    
+    outputs:
+      build_success: ${{ steps.test.outcome == 'success' }}
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Go
+      uses: actions/setup-go@v4
+      with:
+        go-version: ${{ inputs.go_version }}
+
+    - name: Cache Go modules
+      uses: actions/cache@v3
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/go/pkg/mod
+        key: ${{ runner.os }}-go-${{ inputs.service_name }}-${{ hashFiles(format('{0}/**/go.sum', inputs.working_directory)) }}
+        restore-keys: |
+          ${{ runner.os }}-go-${{ inputs.service_name }}-
+          ${{ runner.os }}-go-
+
+    - name: Install dependencies
+      run: go mod tidy
+
+    - name: Run go fmt
+      run: |
+        if [ "$(gofmt -s -l . | wc -l)" -gt 0 ]; then
+          echo "Code is not formatted. Please run 'gofmt -s -w .'"
+          gofmt -s -l .
+          exit 1
+        fi
+
+    - name: Run go vet
+      run: go vet ./...
+
+    - name: Run tests
+      id: test
+      run: go test -v -race -coverprofile=coverage.out ./...
+
+    - name: Upload coverage to Codecov
+      if: steps.test.outcome == 'success'
+      uses: codecov/codecov-action@v3
+      with:
+        file: ${{ inputs.working_directory }}/coverage.out
+        flags: ${{ inputs.service_name }}

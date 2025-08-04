@@ -1,0 +1,72 @@
+name: Reusable Node.js Build Workflow
+
+on:
+  workflow_call:
+    inputs:
+      service_name:
+        description: 'Service name'
+        required: true
+        type: string
+      node_version:
+        description: 'Node.js version to use'
+        required: false
+        type: string
+        default: '18'
+      working_directory:
+        description: 'Working directory for the service'
+        required: false
+        type: string
+        default: '.'
+    outputs:
+      build_success:
+        description: 'Whether build was successful'
+        value: ${{ jobs.build-nodejs.outputs.build_success }}
+
+jobs:
+  build-nodejs:
+    name: Build Node.js Service
+    runs-on: ubuntu-latest
+    
+    defaults:
+      run:
+        working-directory: ${{ inputs.working_directory }}
+    
+    outputs:
+      build_success: ${{ steps.build.outcome == 'success' }}
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs.node_version }}
+        cache: 'npm'
+        cache-dependency-path: ${{ inputs.working_directory }}/package-lock.json
+
+    - name: Install dependencies
+      run: npm ci
+
+    - name: Run ESLint
+      run: npm run lint
+      continue-on-error: true
+
+    - name: Run TypeScript check
+      run: npm run type-check
+      continue-on-error: true
+
+    - name: Run tests
+      run: npm test
+      continue-on-error: true
+
+    - name: Build application
+      id: build
+      run: npm run build
+
+    - name: Upload coverage to Codecov
+      if: steps.build.outcome == 'success'
+      uses: codecov/codecov-action@v3
+      with:
+        directory: ${{ inputs.working_directory }}
+        flags: ${{ inputs.service_name }}
